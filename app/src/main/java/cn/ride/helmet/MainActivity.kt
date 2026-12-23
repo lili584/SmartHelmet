@@ -18,6 +18,11 @@ class MainActivity:Activity() {
     private val now get()=SystemClock.elapsedRealtime()
     private lateinit var root:LinearLayout
     private lateinit var scroll:ScrollView
+    private lateinit var header:LinearLayout
+    private lateinit var body:LinearLayout
+    private lateinit var nav:LinearLayout
+    private var renderedTab=-1
+    private var controlsKey:List<Any?>?=null
     private lateinit var radio:Radio
     private val map by lazy { HelmetMap(this) }
     private var lampExtensions=false
@@ -205,7 +210,15 @@ class MainActivity:Activity() {
         }
         setContentView(root)
         window.insetsController?.setSystemBarsAppearance(24,24)
+        header=root.panel()
         scroll=ScrollView(this)
+        body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),0,dp(18),dp(18))
+        }
+        scroll.addView(body)
+        root.addView(scroll,LayoutParams(-1,0,1f))
+        nav=root.panel(68,white,true,round=0)
         render()
         tick.run()
     }
@@ -424,9 +437,8 @@ class MainActivity:Activity() {
     private fun render() {
         if(isFinishing || isDestroyed) return
         if(!gps && tab==1) map.reset()
-        val y=scroll.scrollY
-        root.removeAllViews()
-        root.panel(64,row=true,pad=18).apply {
+        header.removeAllViews()
+        header.panel(64,row=true,pad=18).apply {
             txt(if(tab==0)"骑行守护" else listOf("","头盔定位","设备控制","我的设备")[tab],23,ink,true,1f)
             txt(if(fresh)"●  主控在线" else if(radio.ready)"等待主控" else "连接设备  ›",13,pine,true).apply {
                 setPadding(dp(11),dp(5),dp(11),dp(5));background=box("DDEDE4")
@@ -434,7 +446,7 @@ class MainActivity:Activity() {
             }
         }
         if(s.isNotEmpty() && (s[13] in listOf("SOS","COUNTDOWN") || (fresh && s[11]=="1" && s[12]!="0"))) {
-            root.panel(bg=red,pad=12,round=0).apply {
+            header.panel(bg=red,pad=12,round=0).apply {
                 val text=when(s[13]) {
                     "SOS"->"SOS 紧急告警 · 请用头盔实体键解除"
                     "COUNTDOWN"->if(s[15]=="0")"等待头盔确认 SOS" else "跌倒倒计时 "+s[15]+" 秒 · 按头盔实体键取消"
@@ -444,14 +456,24 @@ class MainActivity:Activity() {
                 if(eventPoint!="") txt("事件位置  $eventPoint",12,white)
             }
         }
-        if(info.isNotEmpty()) root.txt(info,13,pine,center=true)
-        scroll.removeAllViews()
-        val body=LinearLayout(this).apply { orientation=1;setPadding(dp(18),0,dp(18),dp(18)) }
-        scroll.addView(body)
-        root.addView(scroll,LayoutParams(-1,0,1f))
-        with(body) { when(tab) { 0->home();1->location();2->settings();else->device() } }
-        scroll.scrollTo(0,y)
-        root.panel(68,white,true,round=0).apply {
+        if(info.isNotEmpty()) header.txt(info,13,pine,center=true)
+
+        // Keep the measured scroll child attached across BLE updates, including during a fling.
+        val switched=renderedTab!=tab
+        val key=if(tab==2) listOf(
+            fresh, unlocked, light, control, s.getOrNull(9), extended,
+            if(extended) extensionData.drop(3) else null, waitReadback.isEmpty(),
+            lampExtensions, acceptedBrightness, radio.ready, radio.writing, pending!=null
+        ) else null
+        if(switched || key==null || controlsKey!=key) {
+            body.removeAllViews()
+            with(body) { when(tab) { 0->home();1->location();2->settings();else->device() } }
+            controlsKey=key
+        }
+        if(!switched) return
+        renderedTab=tab
+        nav.removeAllViews()
+        nav.apply {
             tabs.forEachIndexed { i,t->
                 panel(60,w=1f).apply {
                     gravity=Gravity.CENTER
